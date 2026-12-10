@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { decide, type DecideResult } from '../api'
-import { Card, ErrorNote, JsonBlock, ResponseBadge } from '../components'
+import { Card, Chip, Empty, ErrorNote, JsonBlock, PageHead, ResponseBadge } from '../components'
 import { ms } from '../format'
 import { nightHref } from '../hooks'
+import { Icon } from '../icons'
 
 /** Dhaka wall-clock timestamp, `offsetH` hours from now. */
 const dhaka = (offsetH = 0) => new Date(Date.now() + (6 + offsetH) * 3600 * 1000).toISOString().slice(0, 19) + '+06:00'
@@ -78,63 +79,88 @@ export default function SendPage() {
     }
   }
 
+  const valid = isJson(text)
+
   return (
     <div className="page">
-      <header className="page-head">
-        <div>
-          <h1>Send an event</h1>
-          <p className="muted">
-            POST one event to <code>/decide</code>, exactly as the grader would. Start with a SESSION_START, then continue with seq 2, 3, …
-          </p>
-        </div>
-      </header>
-      <div className="grid-2">
-        <Card title="Event">
-          <div className="row wrap">
-            <label className="check">
-              session <input value={sessionId} onChange={(e) => setSessionId(e.target.value)} />
+      <PageHead title="Send an event" sub="Post one event to the engine, exactly as the grader would. Begin with SESSION_START, then count up from seq 2." />
+      <div className="grid-2 grid-top">
+        <Card
+          title="Event"
+          actions={
+            valid ? (
+              <Chip tone="good" icon="check">
+                Valid JSON
+              </Chip>
+            ) : (
+              <Chip tone="warning" icon="alert" title="You can still send it: the engine should answer 400 MALFORMED_JSON">
+                Not valid JSON
+              </Chip>
+            )
+          }
+        >
+          <div className="fields">
+            <label className="field grow">
+              <span>Session ID</span>
+              <input value={sessionId} spellCheck={false} onChange={(e) => setSessionId(e.target.value)} />
             </label>
-            <label className="check">
-              next seq <input type="number" min={1} value={seq} onChange={(e) => setSeq(Number(e.target.value))} />
+            <label className="field">
+              <span>Next seq</span>
+              <input type="number" min={1} value={seq} onChange={(e) => setSeq(Number(e.target.value))} />
             </label>
           </div>
-          <div className="row wrap">
-            {Object.keys(templates(sessionId, seq)).map((name) => (
-              <button
-                key={name}
-                className="btn ghost small"
-                onClick={() => setText(JSON.stringify(templates(sessionId, seq)[name], null, 2))}
-              >
-                {name}
-              </button>
-            ))}
+          <div className="field">
+            <span>Start from a template</span>
+            <div className="chips">
+              {Object.keys(templates(sessionId, seq)).map((name) => (
+                <button key={name} className="btn small" onClick={() => setText(JSON.stringify(templates(sessionId, seq)[name], null, 2))}>
+                  {name}
+                </button>
+              ))}
+            </div>
           </div>
-          <textarea className="code-input" rows={22} spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} />
-          <div className="row">
+          <textarea aria-label="Event JSON" className="code-input" rows={20} spellCheck={false} value={text} onChange={(e) => setText(e.target.value)} />
+          <div className="actions">
             <button className="btn primary" disabled={busy} onClick={send}>
-              {busy ? 'Waiting for the engine…' : 'Send to /decide'}
+              <Icon name="send" size={14} />
+              {busy ? 'Sending…' : 'Send event'}
             </button>
-            <a href={nightHref(sessionId)} className="small">
-              inspect {sessionId} →
+            <a className="btn" href={nightHref(sessionId)}>
+              Open this night <Icon name="right" size={14} />
             </a>
           </div>
           <ErrorNote error={error} />
         </Card>
-        <Card title="Responses (newest first)">
-          {history.length === 0 && <p className="muted">Nothing sent yet.</p>}
-          {history.map((h, i) => (
-            <div key={history.length - i} className="response">
-              <div className="row">
-                <ResponseBadge status={h.status} decision={h.body.decision} error={h.body.error} />
-                <span className="muted small">
-                  seq {(h.sent as { seq?: number })?.seq ?? '?'} · {ms(h.ms)}
-                </span>
-              </div>
-              <JsonBlock value={h.body} />
-            </div>
-          ))}
+        <Card title="Responses" sub="Newest first">
+          {history.length === 0 && (
+            <Empty icon="send" title="Nothing sent yet">
+              Each answer from the engine appears here.
+            </Empty>
+          )}
+          <div className="stack">
+            {history.map((h, i) => (
+              <section key={history.length - i}>
+                <div className="response-head">
+                  <ResponseBadge status={h.status} decision={h.body.decision} error={h.body.error} />
+                  <span className="muted small">
+                    Seq {(h.sent as { seq?: number })?.seq ?? '?'}, answered in {ms(h.ms)}
+                  </span>
+                </div>
+                <JsonBlock value={h.body} />
+              </section>
+            ))}
+          </div>
         </Card>
       </div>
     </div>
   )
+}
+
+function isJson(text: string): boolean {
+  try {
+    JSON.parse(text)
+    return true
+  } catch {
+    return false
+  }
 }

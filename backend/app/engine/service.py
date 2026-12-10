@@ -131,6 +131,7 @@ class Engine:
         first = event_from_stored(rows[0]["payload"], rows[0]["payload_hash"])
         state = self._new_state(first)
         night = Night(state=state, next_seq=first.seq, gap_s=state.gap_timeout_ms / 1000.0)
+        night.created_at = rows[0].get("created_at") or night.created_at  # the console sorts nights by it
         for row in rows:
             seq = row["seq"]
             if row["status"] == "PROCESSED" and row["payload"] is not None:

@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import time
 
 import httpx
 
@@ -19,6 +20,7 @@ log = logging.getLogger("nightwatch.llm")
 
 BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 _RETRYABLE = {429, 500, 502, 503, 504}
+_QUOTA_PAUSE_S = 600.0  # then ask again, so turning on billing takes effect without a restart
 
 
 def _error_message(response: httpx.Response) -> str:
@@ -26,6 +28,17 @@ def _error_message(response: httpx.Response) -> str:
         return str(response.json()["error"]["message"])[:300]
     except Exception:
         return response.text[:300]
+
+
+def _daily_quota_gone(response: httpx.Response) -> bool:
+    """A 429 about a per-day limit: retrying cannot help, so the fallback model should start at once."""
+    if response.status_code != 429:
+        return False
+    try:
+        details = response.json()["error"].get("details", [])
+        return any("PerDay" in v.get("quotaId", "") for d in details for v in d.get("violations", []))
+    except Exception:
+        return False
 
 
 class GeminiClient:
@@ -38,11 +51,14 @@ class GeminiClient:
             headers={"x-goog-api-key": key},
             timeout=httpx.Timeout(settings.llm_timeout_s, connect=5.0),
         )
+        self._paused: dict[str, float] = {}  # model -> time.monotonic() until which its daily quota is gone
         self._system = {"parts": [{"text": SYSTEM_PROMPT}]}
         # LLM_EFFORT maps to Gemini's thinking level (low = faster; compiles must land within ~6 s).
         self._thinking = {"thinkingLevel": settings.llm_effort} if settings.llm_effort else None
 
     async def complete(self, model: str, messages: list[dict]) -> str:
+        if time.monotonic() < self._paused.get(model, 0.0):
+            raise LLMError(f"{model}: daily quota used up")
         body = {
             "systemInstruction": self._system,
             "contents": [
@@ -62,6 +78,9 @@ class GeminiClient:
                 raise LLMError(f"{model}: timeout") from exc
             except httpx.HTTPError as exc:
                 raise LLMError(f"{model}: connection error ({type(exc).__name__})") from exc
+            if _daily_quota_gone(response):
+                self._paused[model] = time.monotonic() + _QUOTA_PAUSE_S
+                break
             if response.status_code in _RETRYABLE and attempt == 0:
                 log.warning("llm model=%s HTTP %s, retrying once: %s", model, response.status_code,
                             _error_message(response)[:120])

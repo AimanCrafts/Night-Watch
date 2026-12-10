@@ -20,6 +20,7 @@ export default defineConfig(({ mode }) => {
         '/health': target,
       },
     },
-    build: { outDir: 'dist', sourcemap: false, chunkSizeWarningLimit: 900 },
+    // assetsInlineLimit 0: the console's CSP only allows fonts from its own origin, never data: URIs.
+    build: { outDir: 'dist', sourcemap: false, chunkSizeWarningLimit: 900, assetsInlineLimit: 0 },
   }
 })

@@ -91,7 +91,7 @@ CREATE TABLE responses (               -- idempotency: a duplicate gets exactly 
   session_id  TEXT,
   seq         BIGINT,
   http_status INT NOT NULL,
-  body        JSONB NOT NULL,
+  body        JSON NOT NULL,            -- JSON, not JSONB: JSONB would reorder the keys
   PRIMARY KEY (session_id, seq),
   FOREIGN KEY (session_id, seq) REFERENCES events ON DELETE CASCADE
 );
@@ -191,9 +191,9 @@ BEGIN
           d->'payload', d->>'payload_hash')
   ON CONFLICT (session_id, seq) DO NOTHING;
 
-  IF jsonb_typeof(d->'body') = 'object' THEN
+  IF jsonb_typeof(d->'body') = 'string' THEN   -- sent as JSON text, so its key order survives
     INSERT INTO responses (session_id, seq, http_status, body)
-    VALUES (sid, sq, (d->>'http_status')::int, d->'body')
+    VALUES (sid, sq, (d->>'http_status')::int, (d->>'body')::json)
     ON CONFLICT (session_id, seq) DO NOTHING;
   END IF;
 

@@ -1,24 +1,35 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { api, ApiError, clearToken, getToken, setToken, UNAUTHORIZED_EVENT } from './api'
-import { useLocalStorage, useRoute } from './hooks'
+import { Segmented } from './components'
+import Gate, { type GateState } from './Gate'
+import { useLocalStorage, useRoute, type Route } from './hooks'
+import { BrandMark, Icon, type IconName } from './icons'
 import CompilerPage from './pages/Compiler'
 import NightPage from './pages/Night'
 import OverviewPage from './pages/Overview'
 import ReplayPage from './pages/Replay'
 import SendPage from './pages/Send'
+import { applyTheme, THEME_KEY, type Theme } from './theme'
 
-type Auth = 'checking' | 'ready' | 'login' | 'disabled' | 'down'
+const NAV: { group: string; items: { href: string; label: string; icon: IconName; pages: Route['page'][] }[] }[] = [
+  { group: 'Monitor', items: [{ href: '#/', label: 'Overview', icon: 'overview', pages: ['overview', 'night'] }] },
+  {
+    group: 'Tools',
+    items: [
+      { href: '#/compiler', label: 'Rule compiler', icon: 'compiler', pages: ['compiler'] },
+      { href: '#/replay', label: 'Replay a night', icon: 'replay', pages: ['replay'] },
+      { href: '#/send', label: 'Send an event', icon: 'send', pages: ['send'] },
+    ],
+  },
+]
 
 export default function App() {
-  const [auth, setAuth] = useState<Auth>('checking')
+  const [auth, setAuth] = useState<GateState | 'ready'>('checking')
   const [live, setLive] = useState(true)
-  const [theme, setTheme] = useLocalStorage('nightwatch.console.theme', 'auto')
+  const [theme, setTheme] = useLocalStorage(THEME_KEY, 'auto')
   const route = useRoute()
 
-  useEffect(() => {
-    if (theme === 'auto') document.documentElement.removeAttribute('data-theme')
-    else document.documentElement.setAttribute('data-theme', theme)
-  }, [theme])
+  useEffect(() => applyTheme(theme), [theme])
 
   const check = useCallback(async () => {
     setAuth('checking')
@@ -38,49 +49,69 @@ export default function App() {
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
   }, [check])
 
-  if (auth !== 'ready') return <Gate state={auth} onRetry={check} />
-
-  const nav = [
-    { href: '#/', label: 'Overview', active: route.page === 'overview' || route.page === 'night' },
-    { href: '#/compiler', label: 'Rule compiler', active: route.page === 'compiler' },
-    { href: '#/replay', label: 'Replay a night', active: route.page === 'replay' },
-    { href: '#/send', label: 'Send an event', active: route.page === 'send' },
-  ]
+  if (auth !== 'ready') {
+    return (
+      <Gate
+        state={auth}
+        onRetry={check}
+        onToken={(token) => {
+          setToken(token)
+          check()
+        }}
+      />
+    )
+  }
 
   return (
     <div className="shell">
       <aside className="sidebar">
-        <div className="brand">
-          <span className="brand-mark" aria-hidden="true">◐</span>
-          <div>
-            <div className="brand-name">NightWatch</div>
-            <div className="brand-sub">Risk Desk console</div>
-          </div>
-        </div>
-        <nav>
-          {nav.map((n) => (
-            <a key={n.href} href={n.href} className={`nav-link ${n.active ? 'nav-active' : ''}`}>
-              {n.label}
-            </a>
+        <a href="#/" className="brand">
+          <BrandMark />
+          <span>
+            <span className="brand-name">NightWatch</span>
+            <span className="brand-sub">Risk Desk</span>
+          </span>
+        </a>
+        <nav aria-label="Main">
+          {NAV.map(({ group, items }) => (
+            <div key={group} className="nav-group">
+              <p className="nav-title">{group}</p>
+              {items.map((n) => {
+                const active = n.pages.includes(route.page)
+                return (
+                  <a key={n.href} href={n.href} className="nav-link" aria-current={active ? 'page' : undefined}>
+                    <Icon name={n.icon} size={18} />
+                    {n.label}
+                  </a>
+                )
+              })}
+            </div>
           ))}
         </nav>
         <div className="sidebar-foot">
-          <button className={`btn small ${live ? 'live-on' : ''}`} onClick={() => setLive((l) => !l)} title="auto-refresh every 2 s">
-            {live ? '● Live' : '❚❚ Paused'}
+          <button className="switch-row" role="switch" aria-checked={live} onClick={() => setLive((l) => !l)} title="Refreshes every 2 to 3 seconds">
+            <span>Auto-refresh</span>
+            <span className="switch" aria-hidden="true" />
           </button>
-          <select value={theme} onChange={(e) => setTheme(e.target.value)} aria-label="theme">
-            <option value="auto">Theme: system</option>
-            <option value="light">Theme: light</option>
-            <option value="dark">Theme: dark</option>
-          </select>
+          <Segmented<Theme>
+            label="Theme"
+            value={theme as Theme}
+            onChange={setTheme}
+            options={[
+              { id: 'auto', label: <Icon name="system" />, title: 'Match system theme' },
+              { id: 'light', label: <Icon name="sun" />, title: 'Light theme' },
+              { id: 'dark', label: <Icon name="moon" />, title: 'Dark theme' },
+            ]}
+          />
           {getToken() && (
             <button
-              className="btn ghost small"
+              className="nav-link"
               onClick={() => {
                 clearToken()
                 check()
               }}
             >
+              <Icon name="signout" size={18} />
               Sign out
             </button>
           )}
@@ -93,52 +124,6 @@ export default function App() {
         {route.page === 'replay' && <ReplayPage />}
         {route.page === 'send' && <SendPage />}
       </main>
-    </div>
-  )
-}
-
-function Gate({ state, onRetry }: { state: Auth; onRetry: () => void }) {
-  const [token, setTokenInput] = useState('')
-  const submit = (e: FormEvent) => {
-    e.preventDefault()
-    setToken(token.trim())
-    onRetry()
-  }
-  return (
-    <div className="gate">
-      <div className="gate-card">
-        <div className="brand">
-          <span className="brand-mark" aria-hidden="true">◐</span>
-          <div>
-            <div className="brand-name">NightWatch</div>
-            <div className="brand-sub">Risk Desk console</div>
-          </div>
-        </div>
-        {state === 'checking' && <p className="muted">Connecting to the engine…</p>}
-        {state === 'login' && (
-          <form onSubmit={submit}>
-            <label htmlFor="token">Console token</label>
-            <input id="token" type="password" autoFocus autoComplete="off" value={token} onChange={(e) => setTokenInput(e.target.value)} />
-            <p className="muted small">The CONSOLE_TOKEN value from the server's .env. Kept only in this browser tab.</p>
-            <button className="btn primary" disabled={!token.trim()}>
-              Open console
-            </button>
-          </form>
-        )}
-        {state === 'disabled' && (
-          <p>
-            The console is switched off on this engine. Set <code>CONSOLE_TOKEN</code> in its <code>.env</code> and restart it.
-          </p>
-        )}
-        {state === 'down' && (
-          <>
-            <p>The engine is not answering.</p>
-            <button className="btn" onClick={onRetry}>
-              Try again
-            </button>
-          </>
-        )}
-      </div>
     </div>
   )
 }

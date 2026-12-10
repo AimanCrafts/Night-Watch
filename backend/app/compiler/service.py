@@ -90,9 +90,10 @@ class CompilerService:
         self.meta[h] = {"text": text, "source": "registered", "model": None, "at": time.time(), "trace": []}
 
     def load(self, entries: dict[str, dict]) -> None:
-        self.cache.update(entries)
-        for h in entries:
-            self.meta.setdefault(h, {"text": None, "source": "db", "model": None, "at": None, "trace": []})
+        """Translations saved by an earlier run: hash -> {compiled, text, model, at}."""
+        for h, e in entries.items():
+            self.cache[h] = e["compiled"]
+            self.meta.setdefault(h, {"text": e["text"], "source": "db", "model": e["model"], "at": e["at"], "trace": []})
 
     def snapshot(self) -> dict:
         """Everything the console shows about the compiler. Read-only."""

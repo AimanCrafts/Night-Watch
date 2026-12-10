@@ -7,6 +7,7 @@ Journal failures are logged and never block an answer: availability first.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from typing import Any
 
@@ -71,7 +72,8 @@ def build_doc(state: NightState, ev: Event, eff: Effects) -> dict[str, Any]:
         "payload": ev.raw,
         "payload_hash": ev.fingerprint,
         "http_status": eff.status,
-        "body": eff.body,
+        # As text: a jsonb document would reorder the keys, and a duplicate must get the exact answer.
+        "body": json.dumps(eff.body),
         "ledger": ledger_legs(ev.session_id, ev.seq, eff),
         "balances": [{"account_id": k, "available": v} for k, v in post_balances(state, eff).items()],
         "freeze": eff.freeze,
@@ -153,14 +155,17 @@ class PgStore(Store):
 
     async def load_compile_cache(self) -> dict[str, dict]:
         async with self._pool.acquire() as conn:
-            rows = await conn.fetch("SELECT text_hash, compiled FROM compile_cache")
-        return {r["text_hash"]: r["compiled"] for r in rows}
+            rows = await conn.fetch(
+                "SELECT text_hash, text, compiled, model, extract(epoch FROM created_at)::float8 AS at "
+                "FROM compile_cache"
+            )
+        return {r["text_hash"]: dict(r) for r in rows}
 
     async def load_journal(self, days: int) -> list[dict]:
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(
                 "SELECT e.session_id, e.seq, e.status::text AS status, e.payload, e.payload_hash, "
-                "       r.http_status, r.body "
+                "       r.http_status, r.body, extract(epoch FROM s.created_at)::float8 AS created_at "
                 "FROM events e "
                 "JOIN sessions s ON s.session_id = e.session_id "
                 "LEFT JOIN responses r ON r.session_id = e.session_id AND r.seq = e.seq "

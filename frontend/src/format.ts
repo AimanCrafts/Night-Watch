@@ -21,8 +21,9 @@ export const wallTime = (epochSeconds: number | null | undefined): string =>
 
 export const duration = (seconds: number | null | undefined): string => {
   if (seconds === null || seconds === undefined) return '–'
-  if (seconds < 60) return `${Math.round(seconds)}s`
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`
+  seconds = Math.round(seconds) // first, so 59.7 s never shows as "0m 60s"
+  if (seconds < 60) return `${seconds}s`
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${seconds % 60}s`
   return `${Math.floor(seconds / 3600)}h ${Math.floor((seconds % 3600) / 60)}m`
 }
 
@@ -33,4 +34,15 @@ export const factValue = (v: unknown): string => {
   if (v === null || v === undefined) return 'null'
   if (typeof v === 'string') return `"${v}"`
   return JSON.stringify(v)
+}
+
+/** Epoch milliseconds -> "23:00" on a Dhaka wall clock (UTC+6, no daylight saving). */
+export const dhakaHM = (epochMs: number): string => new Date(epochMs + 6 * 3600 * 1000).toISOString().slice(11, 16)
+
+export const plural = (n: number, one: string, many = `${one}s`): string => `${takaFormat.format(n)} ${n === 1 ? one : many}`
+
+export const share = (part: number, total: number): string => {
+  if (total === 0) return '–'
+  const pct = (part / total) * 100
+  return pct > 0 && pct < 1 ? '<1%' : `${Math.round(pct)}%`
 }

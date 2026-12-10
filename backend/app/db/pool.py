@@ -14,8 +14,9 @@ MIGRATIONS = Path(__file__).resolve().parents[2] / "migrations"
 
 
 async def _init_connection(conn) -> None:
-    # JSONB <-> Python objects both ways.
-    await conn.set_type_codec("jsonb", encoder=json.dumps, decoder=json.loads, schema="pg_catalog")
+    # JSON(B) <-> Python objects both ways.
+    for pg_type in ("json", "jsonb"):
+        await conn.set_type_codec(pg_type, encoder=json.dumps, decoder=json.loads, schema="pg_catalog")
 
 
 async def _migrate(pool) -> None:
