@@ -1,0 +1,63 @@
+# One VM: Postgres + the engine (1 instance, 1 worker) + Caddy for HTTPS.
+#   cp .env.example .env   # fill in values; .env is gitignored
+#   docker compose -f infra/docker-compose.yml --env-file .env up -d --build
+services:
+  db:
+    image: postgres:16-alpine
+    restart: always
+    environment:
+      POSTGRES_DB: nightwatch
+      POSTGRES_USER: nightwatch
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nightwatch -d nightwatch"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    # no published port: only the backend can reach it
+
+  backend:
+    build:
+      context: ..                  # repo root: the image also builds the console (frontend/)
+      dockerfile: backend/Dockerfile
+    restart: always
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://nightwatch:${POSTGRES_PASSWORD}@db:5432/nightwatch
+      LLM_PROVIDER: ${LLM_PROVIDER:-anthropic}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      LLM_ENABLED: ${LLM_ENABLED:-true}
+      LLM_MODEL: ${LLM_MODEL:-}                  # empty = the provider's default
+      LLM_FALLBACK_MODEL: ${LLM_FALLBACK_MODEL:-}
+      LLM_EFFORT: ${LLM_EFFORT:-low}
+      LLM_TIMEOUT_S: ${LLM_TIMEOUT_S:-}           # empty = 8 s for gemini, 20 s for anthropic
+      LLM_HEDGE_S: ${LLM_HEDGE_S:-}               # empty = 3.5 s for gemini, off for anthropic
+      CONSOLE_TOKEN: ${CONSOLE_TOKEN:-}           # empty = console off (/decide is unaffected)
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+    expose:
+      - "8000"
+
+  caddy:
+    image: caddy:2-alpine
+    restart: always
+    depends_on:
+      - backend
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:

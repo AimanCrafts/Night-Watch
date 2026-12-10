@@ -1,0 +1,21 @@
+# Automatic HTTPS (Let's Encrypt) for $DOMAIN, proxied to the single engine instance.
+# No auth / rate limit in front of /decide: the grader must never be blocked (design doc §11).
+# If per-IP rate limiting is wanted for the console later, do it at Cloudflare or with the
+# caddy-ratelimit plugin, never on /decide.
+{$DOMAIN} {
+	request_body {
+		max_size 64KB
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		-Server
+	}
+
+	reverse_proxy backend:8000 {
+		transport http {
+			dial_timeout 2s
+			response_header_timeout 9s
+		}
+	}
+}

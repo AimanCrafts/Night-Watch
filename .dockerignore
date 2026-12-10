@@ -1,0 +1,13 @@
+# Docker build context is the repo root. Never send secrets or local builds into the image.
+.env
+.env.*
+.git
+.venv
+**/node_modules
+frontend/dist
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+backend/tests
+backend/scripts
+docs
